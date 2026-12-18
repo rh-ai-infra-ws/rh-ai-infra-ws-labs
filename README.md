@@ -11,6 +11,7 @@ This repository contains documentation and materials for the Openshift AI infras
 - Distributed Inference
 - Distributed Training
 - Model as a Service
+- Agents with OGX
 - Monitoring AI workloads
 
 ## Docsify

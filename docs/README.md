@@ -23,3 +23,7 @@ The **Accelerators Integration with Openshift AI module** is a core part of the 
 ##  🔐  Module 5 - [ Models-as-a-Service](5-models-as-a-service/README.md)
 
 **Models-as-a-Service (MaaS) with OpenShift AI** This module covers deploying and managing OpenShift AI Models as a Service, from initial configuration through to monitoring. Participants will learn how to configure the gateway infrastructure, deploy models with MaaS governance, create and manage subscriptions with token limits, implement authorization policies for API gateway access, manage API keys for programmatic access, and enable observability for cost attribution and usage tracking. The hands-on labs demonstrate how MaaS acts as a governance layer that enforces centralized policies, provides self-service API key management, and enables usage monitoring.
+
+##  🧠  Module 6 - [ Agents](6-agents/README.md)
+
+**Agents with OGX** covers the OpenShift AI 3.6 agent runtime. Participants enable the OGX and MCP lifecycle components, deploy an `OGXServer` that calls the `qwen25-05b-llmd` model from Module 5, and run an agent turn through the Responses API against a ticketing MCP server. The same model and tool are then reviewed in Gen AI Studio.
