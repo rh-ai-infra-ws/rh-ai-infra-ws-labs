@@ -16,7 +16,7 @@ Expected output:
 
 ```text
 NAME              URL                                                                 READY   REASON   AGE
-qwen25-05b-llmd   https://maas.apps.<cluster-domain>/project01-model-deploy/qwen25-05b-llmd   True             1d
+qwen25-05b-llmd   https://maas.apps.<cluster-domain>/project01-model-deploy/qwen25-05b-llmd   True             20m
 ```
 
 ?> ✅ `READY` must be `True`. A value of `False` means the model pod is still starting or has failed. Check `oc get pods -n project01-model-deploy` and return to Module 5 before continuing.
@@ -48,7 +48,7 @@ oc get namespace project01-model-deploy -o json | jq -r '.metadata.labels["opend
 
 ## Enable OGX and the MCP lifecycle operator
 
-The OGX Operator installs when `spec.components.ogx.managementState` is `Managed`. The ticketing server in the next labs is an `MCPServer`, which the MCP lifecycle operator reconciles.
+The OGX Operator installs when `spec.components.ogx.managementState` is `Managed`. The OpenShift MCP server in the next lab is an `MCPServer`, which the MCP lifecycle operator reconciles.
 
 1. In the OpenShift console, go to **Ecosystem** → **Installed Operators** → **Red Hat OpenShift AI** → **Data Science Cluster** → `default-dsc` → **YAML**.
 
@@ -61,8 +61,6 @@ spec:
       managementState: Managed
     mcplifecycleoperator:
       managementState: Managed
-    llamastackoperator:
-      managementState: Removed
 ```
 
 3. Apply the same change from the CLI:
@@ -72,19 +70,7 @@ oc patch datasciencecluster default-dsc --type=merge -p \
   '{"spec":{"components":{"ogx":{"managementState":"Managed"},"mcplifecycleoperator":{"managementState":"Managed"}}}}'
 ```
 
-4. On a v2 DataScienceCluster, remove the Llama Stack Operator. Skip this command when `oc explain` reports that the field is absent:
-
-```bash
-if oc explain datasciencecluster.spec.components.llamastackoperator >/dev/null 2>&1; then
-  oc patch datasciencecluster default-dsc --type=merge -p \
-    '{"spec":{"components":{"llamastackoperator":{"managementState":"Removed"}}}}'
-  echo "llamastackoperator set to Removed"
-else
-  echo "llamastackoperator is not part of this DataScienceCluster version"
-fi
-```
-
-5. Wait until the DataScienceCluster returns to `Ready`:
+4. Wait until the DataScienceCluster returns to `Ready`:
 
 ```bash
 oc get datasciencecluster default-dsc -o jsonpath='{.status.phase}{"\n"}'
@@ -98,7 +84,7 @@ Ready
 
 ?> Reconciliation can sit in `Progressing` for a few minutes while the operators roll out. Run the command again until it prints `Ready`.
 
-6. Confirm both operators are running:
+5. Confirm both operators are running:
 
 ```bash
 oc get pods -n redhat-ods-applications -l app.kubernetes.io/name=opendatahub-ogx-operator

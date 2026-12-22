@@ -97,7 +97,7 @@ This module builds on a cluster with OpenShift AI already configured. Before pro
 ### Platform Requirements
 
 * Red Hat OpenShift 4.22+
-* Red Hat OpenShift AI 3.5+ 
+* Red Hat OpenShift AI 3.5+ (*version 3.6 supported*)
 * OpenShift CLI (`oc`) installed on your local workstation
 * Cluster administrator access to install Operators and create cluster-scoped resources
 * A functional ingress controller with valid TLS certificates for external access
