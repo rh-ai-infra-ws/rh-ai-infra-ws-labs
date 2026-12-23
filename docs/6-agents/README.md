@@ -47,10 +47,12 @@ OGX stores conversations in PostgreSQL. This module reuses the database from Mod
 - **MCP server** publishes the tools the agent can call
 - **Gen AI Studio** is where you try the model and the tools
 - **PostgreSQL** stores the conversation
+- **MLflow** stores saved prompts and registered skills
+- **Gitea** stores the application request that the agent reads before it creates a Deployment
 
 ## Administrator Responsibilities
 
-**Cluster administrators** enable OGX and the MCP lifecycle, confirm Gen AI Studio is available, and provide the PostgreSQL database. Later they keep those components current and troubleshoot connectivity between the runtime, the model, and the tools.
+**Cluster administrators** enable OGX, the MCP lifecycle, and MLflow, confirm Gen AI Studio is available, and provide the PostgreSQL database. Later they keep those components current and troubleshoot connectivity between the runtime, the model, and the tools.
 
 **OpenShift AI administrators** publish the shared model, register the tools projects may use, and check that an agent turn succeeds in Gen AI Studio. Later they add or remove tools and point agents at a different published model when one is ready.
 
@@ -66,3 +68,5 @@ OGX stores conversations in PostgreSQL. This module reuses the database from Mod
 1. **Enable OGX** — Turn on the agent runtime and confirm Gen AI Studio
 2. **Connect the shared model** — Attach `qwen25-05b-llmd` to OGX and confirm it answers in the Playground
 3. **Complete an agent turn** — Add the OpenShift MCP server, list pods, create a Deployment, and change its CPU and memory in Gen AI Studio
+4. **Install MLflow and the registries** — Deploy the shared MLflow server, save the agent instructions, register a skill, and save an agent that uses the model, that prompt, and that skill
+5. **Gitea to OpenShift** — Deploy Gitea and its MCP server, then create a Deployment from a file stored in Gitea

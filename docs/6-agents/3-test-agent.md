@@ -322,3 +322,5 @@ Use the resources_create_or_update tool. Update the simple-app deployment in the
 | HTTP 404 and the model id contains `vllm-inference` | The Playground model is `genai-bff-proxy/qwen25-05b-llmd`. Return to the override in the previous lab. The gateway name `publishers/project01-model-deploy/models/qwen25-05b-llmd` is a second name vLLM advertises, and this server does not register it. |
 | HTTP 400 for the granite embedding model | The previous lab's model list must include `sentence-transformers/ibm-granite/granite-embedding-125m-english`. |
 | The reply has text and no tool call | **View tools** already listed the tool named in the prompt. Qwen2.5-0.5B sometimes answers without calling the tool. Send the prompt again. |
+
+The next lab installs MLflow and stores these Playground instructions in the prompt registry. Leave the **Prompt** tab as it is.

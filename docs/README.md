@@ -26,4 +26,4 @@ The **Accelerators Integration with Openshift AI module** is a core part of the 
 
 ##  🧠  Module 6 - [ Agents](6-agents/README.md)
 
-**Agents with OGX** covers the OpenShift AI 3.6 agent runtime. Participants enable the OGX and MCP lifecycle components, deploy an `OGXServer` that calls the `qwen25-05b-llmd` model from Module 5, and check that model in the Playground. They then use the MCP server for Red Hat OpenShift from Gen AI Studio to list pods, create a Deployment, and change its CPU and memory.
+**Agents with OGX** covers the OpenShift AI 3.6 agent runtime. Participants enable the OGX and MCP lifecycle components, deploy an `OGXServer` that calls the `qwen25-05b-llmd` model from Module 5, and check that model in the Playground. They then use the MCP server for Red Hat OpenShift from Gen AI Studio to list pods, create a Deployment, and change its CPU and memory. They install MLflow, use it as the prompt registry and the skills registry, and save an agent that uses the model, the prompt, and a skill. They then deploy Gitea and create an OpenShift Deployment from a file the agent reads through the Gitea MCP server.
