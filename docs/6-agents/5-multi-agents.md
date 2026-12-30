@@ -2,7 +2,7 @@
 
 This lab adds a second system to the agent you already have. Gitea stores an application request. The Gitea MCP server reads that file. The OpenShift MCP server from the previous labs creates the Deployment. One Playground turn calls those servers in that order.
 
-Use the OpenShift AI dashboard from the previous lab, signed in as the same user, with the project **project01-model-deploy** selected. The model stays `qwen25-05b-llmd`. The OpenShift MCP server stays `openshift-mcp-server`.
+Use the OpenShift AI dashboard from the previous lab, signed in as the same user, with the project **project01-model-deploy** selected. The model is `gpt-oss-120b` with the subscription `gpt-oss-120b-demo`, as in the previous lab. `qwen25-05b-llmd` rarely completes this two-step workflow. The OpenShift MCP server stays `openshift-mcp-server`.
 
 ## Deploy Gitea
 
@@ -200,7 +200,7 @@ curl -sk -H "Authorization: token ${GITEA_TOKEN}" -H 'Content-Type: application/
 
 ## Deploy the Gitea MCP server
 
-The server runs in `project01-model-deploy`, next to the OpenShift MCP server. The image starts `/app/gitea-mcp` from its `CMD` and has no `ENTRYPOINT`. `MCP_MODE=http` selects HTTP on port 8080. Flags in `arguments` would replace that binary, and the pod would fail looking for an executable named `-t`. Read-only mode keeps the write tools off. The Playground still sends a token for this server, and that token is the Gitea token from the previous section. The same token is stored for the server process.
+The server runs in `project01-model-deploy`, next to the OpenShift MCP server. The image tag is pinned to `1.10.0`. Newer tags changed the arguments of `get_file_contents`, and the workflow prompt below is written for this version. The image starts `/app/gitea-mcp` from its `CMD` and has no `ENTRYPOINT`. `MCP_MODE=http` selects HTTP on port 8080. Flags in `arguments` would replace that binary, and the pod would fail looking for an executable named `-t`. Read-only mode keeps the write tools off. The Playground still sends a token for this server, and that token is the Gitea token from the previous section. The same token is stored for the server process.
 
 1. Stay in the shell where `GITEA_TOKEN` is set. Store the token and deploy the server:
 
@@ -221,7 +221,7 @@ spec:
   source:
     type: ContainerImage
     containerImage:
-      ref: docker.gitea.com/gitea-mcp-server:latest
+      ref: docker.gitea.com/gitea-mcp-server:1.10.0
   config:
     port: 8080
     path: /mcp
@@ -279,7 +279,7 @@ oc get mcpserver gitea-mcp-server -n project01-model-deploy
 oc get pods -n project01-model-deploy -l mcp-server=gitea-mcp-server
 ```
 
-?> ✅ The MCPServer is listed and the pod reaches `Running`. The first start pulls `docker.gitea.com/gitea-mcp-server:latest`. In the dashboard, **AI hub** → **MCP servers** → **Deployments** lists **MCP server for Gitea** for `project01-model-deploy`.
+?> ✅ The MCPServer is listed and the pod reaches `Running`. The first start pulls `docker.gitea.com/gitea-mcp-server:1.10.0`. In the dashboard, **AI hub** → **MCP servers** → **Deployments** lists **MCP server for Gitea** for `project01-model-deploy`.
 
 ## Register the server with Gen AI Studio
 
@@ -298,7 +298,7 @@ oc get configmap gen-ai-aa-mcp-servers -n redhat-ods-applications \
 
 ## Run the workflow
 
-The Playground calls Gitea first and OpenShift second. Each server has its own access token. On CPU the two tool calls often take a few minutes.
+The Playground calls Gitea first and OpenShift second. Each server has its own access token. With `gpt-oss-120b` the whole turn usually takes 10 to 30 seconds.
 
 1. Go to **Gen AI studio** → **Playground**. Open **Settings** and select the **MCP** tab.
 
@@ -321,21 +321,44 @@ curl -sk -o /dev/null -w "%{http_code}\n" \
 
 ?> ✅ **Gitea-MCP-Server** includes `get_file_contents`. **OpenShift-MCP-Server** includes `resources_create_or_update`. An empty list means the Playground cannot reach that server. Toggle the server off and on, then open **View tools** again so the Playground reloads the list.
 
-5. Open the **Prompt** tab and replace the instructions with this text:
+5. On the **Model** tab, select `gpt-oss-120b` and the subscription `gpt-oss-120b-demo`.
+
+6. Open the **Prompt** tab and replace the instructions with this text. `withLines` makes `get_file_contents` return the file as plain text lines. Without it, this server version returns the file base64-encoded, and the model can misread values such as the CPU request.
 
 ```text
 You run a two-step workflow. Use one tool call at a time. After a tool returns, use its result for the next call. If a tool returns an error, say the error and call that tool again with a corrected argument. Claim the Deployment exists only after resources_create_or_update returns success.
 
-Step 1. Call get_file_contents on Gitea-MCP-Server. Set owner to gitea-lab, repo to apps, filePath to catalog/app.yaml, and ref to main. The content field is plain text. Read name, namespace, image, replicas, cpu, and memory from that text.
+Step 1. Call get_file_contents on Gitea-MCP-Server. Set owner to gitea-lab, repo to apps, path to catalog/app.yaml, ref to main, and withLines to true. With withLines, the content field lists each line of the file as plain text. Read name, namespace, image, replicas, cpu, and memory from those lines.
 
-Step 2. Call resources_create_or_update on OpenShift-MCP-Server. The resource argument is one complete JSON object and nothing else. Copy name, namespace, image, cpu, and memory from the file. Set spec.replicas from the file. A Deployment uses apiVersion apps/v1. Put CPU and memory only in resources.requests, as strings such as "50m" and "64Mi". Set spec.selector.matchLabels.app and spec.template.metadata.labels.app to the same value as metadata.name.
+Step 2. Call resources_create_or_update on OpenShift-MCP-Server. Its resource argument is YAML text. Fill in this template with the values from the file and change nothing else:
 
-{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"NAME","namespace":"NAMESPACE","labels":{"app":"NAME"}},"spec":{"replicas":1,"selector":{"matchLabels":{"app":"NAME"}},"template":{"metadata":{"labels":{"app":"NAME"}},"spec":{"containers":[{"name":"NAME","image":"IMAGE","resources":{"requests":{"cpu":"CPU","memory":"MEMORY"}}}]}}}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: NAME
+  namespace: NAMESPACE
+spec:
+  replicas: REPLICAS
+  selector:
+    matchLabels:
+      app: NAME
+  template:
+    metadata:
+      labels:
+        app: NAME
+    spec:
+      containers:
+      - name: NAME
+        image: IMAGE
+        resources:
+          requests:
+            cpu: CPU
+            memory: MEMORY
 
-Keep the image string unchanged. Skip resources_delete, pods_delete, pods_exec, and configuration_view.
+Do not add securityContext or any other field that is not in the template. Keep the image string unchanged. Skip resources_delete, pods_delete, pods_exec, and configuration_view.
 ```
 
-6. Send this message:
+7. Send this message:
 
 ```text
 Read the application request in the Gitea repository and create that Deployment on OpenShift.
@@ -351,9 +374,9 @@ oc get pods -n project01-model-deploy -o name | grep gitea-app
 
 The image is `registry.access.redhat.com/ubi9/httpd-24`, the requests are `{"cpu":"50m","memory":"64Mi"}`, and a `gitea-app` pod moves to `Running`.
 
-?> A reply with no tool call matches this 0.5B model. **View tools** already listed `get_file_contents` and `resources_create_or_update`. Send the same sentence again. `oc get deployment gitea-app -n project01-model-deploy` is the record of whether the file became a Deployment.
+?> The model may retry `resources_create_or_update` after an error. That retry is expected, and the last call decides the result. When the reply has no tool call, or the Playground shows `[server_error]`, confirm the model is `gpt-oss-120b` and send the same sentence again. `oc get deployment gitea-app -n project01-model-deploy` is the record of whether the file became a Deployment.
 
-7. Save this setup as a second agent. In the settings panel, click **Save as new agent**. Set the name to `Gitea to OpenShift`. Set the description to `Reads catalog/app.yaml from Gitea and creates the Deployment with the OpenShift MCP server`. Click **Save**.
+8. Save this setup as a second agent. In the settings panel, click **Save as new agent**. Set the name to `Gitea to OpenShift`. Set the description to `Reads catalog/app.yaml from Gitea and creates the Deployment with the OpenShift MCP server`. Click **Save**.
 
 ?> ✅ **Gen AI studio** → **AI asset endpoints** → **Agents** lists **OpenShift assistant** from the previous lab and **Gitea to OpenShift**.
 
@@ -364,9 +387,11 @@ The image is `registry.access.redhat.com/ubi9/httpd-24`, the requests are `{"cpu
 | The Gitea pod stays at `ContainerCreating` or restarts with a permission error | The ServiceAccount is `gitea` and `anyuid` is bound to it in the `gitea` project. The pod `runAsUser` and `fsGroup` are `1000`. |
 | The Gitea route returns 503 | `oc get pods -n gitea` shows the container ready. `/api/healthz` is the probe path. The volume must be bound. |
 | The pod reports `executable file -t not found` | Remove `spec.config.arguments`. The image command is `/app/gitea-mcp`. HTTP mode is `MCP_MODE=http`. Apply the manifest again. |
-| **MCP server for Gitea** stays pending | The image is `docker.gitea.com/gitea-mcp-server:latest`. An image-pull error means the cluster cannot pull from `docker.gitea.com`. The readiness path is `/healthz` on port `8080`. |
+| **MCP server for Gitea** stays pending | The image is `docker.gitea.com/gitea-mcp-server:1.10.0`. An image-pull error means the cluster cannot pull from `docker.gitea.com`. The readiness path is `/healthz` on port `8080`. |
 | **Authorize** or **View tools** times out for Gitea | The Playground runs as `gen-ai` in `redhat-ods-applications`. The `MCPServer` ingress rule selects that label. The URL is `http://gitea-mcp-server.project01-model-deploy.svc.cluster.local:8080/mcp`. |
 | **Authorization failed. Try again.** on **Gitea-MCP-Server** | **Access token** is the value in secret `gitea-mcp-token`. The check `GET /api/v1/user` with `Authorization: token` returns `200`. The `openshift-mcp` token goes in the **OpenShift-MCP-Server** dialog. |
 | `get_file_contents` returns 401 or an empty repository | **Access token** for **Gitea-MCP-Server** is the Gitea token, and **Access token** for **OpenShift-MCP-Server** is the `openshift-mcp` token. The file path is `catalog/app.yaml` in `gitea-lab/apps`. |
-| `resources_create_or_update` returns `Error (code 1)` | The **Prompt** tab still has the two-step instructions, including the Deployment JSON shape. Send the same sentence again. |
+| `resources_create_or_update` returns `Error (code 1)` | The **Prompt** tab still has the two-step instructions, including the Deployment YAML template, and the model is `gpt-oss-120b`. Send the same sentence again. |
+| `get_file_contents` returns the repository root instead of `catalog/app.yaml` | The Gitea MCP image is not `1.10.0`. Version 1.10.0 requires `path`. Newer tags make it optional, and the model can leave it out. Set `spec.source.containerImage.ref` back to `docker.gitea.com/gitea-mcp-server:1.10.0`. |
+| The Deployment has the wrong CPU or memory | The prompt must set `withLines` to `true`. Without it the file arrives base64-encoded. Delete the Deployment with `oc delete deployment gitea-app -n project01-model-deploy` and send the sentence again. |
 | `gitea-app` stays pending | The image is `registry.access.redhat.com/ubi9/httpd-24`. Read the pod events with `oc describe deployment gitea-app -n project01-model-deploy`. |

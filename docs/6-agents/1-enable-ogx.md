@@ -1,10 +1,10 @@
 # ⚙️ Enable OGX
 
-This lab confirms that `qwen25-05b-llmd` is still serving, then turns on the OpenShift AI 3.6 components an agent needs: the OGX Operator and the MCP lifecycle operator. Gen AI Studio is the dashboard surface for the same runtime.
+This lab confirms that `qwen25-05b-llmd` is still serving and that the MaaS gateway can serve Gen AI Studio, then turns on the OpenShift AI 3.6 components an agent needs: the OGX Operator and the MCP lifecycle operator. Gen AI Studio is the dashboard surface for the same runtime.
 
-## Confirm the model from Module 5
+## Confirm the models from Module 5
 
-OGX will call the workload Service created for the Module 5 `LLMInferenceService`. Confirm that Service before changing the model.
+OGX reaches the models through the Gen AI Studio backend, and the backend calls them through the MaaS gateway. Confirm the model, the gateway listeners, and the optional external model before you change anything.
 
 1. Confirm the inference service is `Ready`:
 
@@ -21,23 +21,32 @@ qwen25-05b-llmd   https://maas.apps.<cluster-domain>/project01-model-deploy/qwen
 
 ?> ✅ `READY` must be `True`. A value of `False` means the model pod is still starting or has failed. Check `oc get pods -n project01-model-deploy` and return to Module 5 before continuing.
 
-2. Confirm the in-cluster workload Service. The gateway URL in the previous output is the MaaS path. OGX uses the Service that targets the vLLM pods directly:
+2. Confirm that the MaaS gateway has both HTTPS listeners from [lab 5.1](/5-models-as-a-service/1-configure-maas.md). The backend calls `qwen25-05b-llmd` through `https-internal`. It calls Models-as-a-Service models through `https`, and it checks that listener's certificate.
 
 ```bash
-oc get svc qwen25-05b-llmd-kserve-workload-svc -n project01-model-deploy \
-  -o 'custom-columns=NAME:.metadata.name,PORT:.spec.ports[0].port,PROTOCOL:.spec.ports[0].appProtocol'
+oc get gateway maas-default-gateway -n openshift-ingress \
+  -o jsonpath='{range .spec.listeners[*]}{.name}{" "}{.tls.certificateRefs[0].name}{"\n"}{end}'
 ```
 
-Expected output:
+Expected output on the workshop cluster:
 
 ```text
-NAME                                     PORT   PROTOCOL
-qwen25-05b-llmd-kserve-workload-svc      8000   https
+https cert-manager-ingress-cert
+https-internal maas-default-gateway-service-tls
 ```
 
-?> 📎 Keep this Service name. The next lab sets `VLLM_URL` to `https://qwen25-05b-llmd-kserve-workload-svc.project01-model-deploy.svc.cluster.local:8000/v1`. The Service speaks HTTPS on port 8000 with a cluster certificate.
+?> ✅ Both listeners are listed. When `https-internal` is missing, the Playground can't call `qwen25-05b-llmd`. When `https` uses `maas-default-gateway-service-tls`, the Playground can't call `gpt-oss-120b`. In both cases, apply the `Gateway` from lab 5.1 again.
 
-3. Make the project visible in the OpenShift AI dashboard:
+3. Check whether `gpt-oss-120b` from [lab 5.6](/5-models-as-a-service/6-external-models-maas.md) is registered. Lab 5.6 is optional. This module uses `gpt-oss-120b` for the steps that create and change resources, because `qwen25-05b-llmd` only lists them reliably.
+
+```bash
+oc get maasmodelref gpt-oss-120b -n project01-model-deploy
+oc get maassubscription gpt-oss-120b-demo -n models-as-a-service
+```
+
+?> 📎 When both objects exist, the Playground offers `gpt-oss-120b` next to `qwen25-05b-llmd`. When they don't exist, the read-only steps still work with `qwen25-05b-llmd`. The steps that create or change a Deployment, and the Gitea lab, are not reliable with that model.
+
+4. Make the project visible in the OpenShift AI dashboard:
 
 ```bash
 oc label namespace project01-model-deploy opendatahub.io/dashboard=true --overwrite

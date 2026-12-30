@@ -4,7 +4,7 @@
 
 A model answers a prompt. An agent can also decide it needs a tool, call that tool, and finish the task with the result.
 
-OpenShift AI 3.6 provides that path as a platform capability. **OGX** is the agent runtime (the successor to Llama Stack). **Gen AI Studio** is where you try a model and its tools before writing an application. The model stays the one you already published. In this course that model is `qwen25-05b-llmd` from Module 5.
+OpenShift AI 3.6 provides that path as a platform capability. **OGX** is the agent runtime (the successor to Llama Stack). **Gen AI Studio** is where you try a model and its tools before writing an application. The models stay the ones you already published in Module 5: `qwen25-05b-llmd`, served in the cluster, and `gpt-oss-120b`, the external model from lab 5.6.
 
 ## Key Capabilities
 
@@ -18,7 +18,7 @@ One request describes the task and the tools the model may use. OGX runs the too
 
 **Shared models** 🔌
 
-Agents use a model that is already deployed. This module uses the Models-as-a-Service model from Module 5.
+Agents use a model that is already deployed. OGX sends each model call through the Gen AI Studio backend, which resolves the model to its endpoint and credentials. One server can therefore offer `qwen25-05b-llmd` and `gpt-oss-120b`.
 
 **Tools through MCP** 🛠️
 
@@ -43,12 +43,21 @@ OGX stores conversations in PostgreSQL. This module reuses the database from Mod
 ## Architecture Overview
 
 - **OGX** runs the agent turn: model, tools, and conversation
-- **Model serving** is `qwen25-05b-llmd` from Module 5
+- **Models** are `qwen25-05b-llmd` and `gpt-oss-120b` from Module 5, reached through the MaaS gateway
 - **MCP server** publishes the tools the agent can call
 - **Gen AI Studio** is where you try the model and the tools
 - **PostgreSQL** stores the conversation
 - **MLflow** stores saved prompts and registered skills
 - **Gitea** stores the application request that the agent reads before it creates a Deployment
+
+## Choosing a model
+
+| Model | Where it runs | Use it for |
+| --- | --- | --- |
+| `qwen25-05b-llmd` | In the cluster, on CPU | Chat and single tool calls with one argument, such as listing pods |
+| `gpt-oss-120b` | External endpoint behind Models-as-a-Service (lab 5.6) | Tool calls that write a whole object, such as creating or changing a Deployment, and the two-step Gitea workflow |
+
+Qwen2.5-0.5B is small enough for CPU, but it often skips the tool call or writes a Deployment the API rejects. The labs name the model to select at each step.
 
 ## Administrator Responsibilities
 
@@ -61,12 +70,13 @@ OGX stores conversations in PostgreSQL. This module reuses the database from Mod
 * Red Hat OpenShift 4.22+
 * Red Hat OpenShift AI 3.6
 * OpenShift CLI (`oc`) and cluster administrator access
-* Module 5 completed, including `qwen25-05b-llmd` and PostgreSQL
+* Module 5 completed, including `qwen25-05b-llmd`, PostgreSQL, and the MaaS gateway with both HTTPS listeners from lab 5.1
+* Lab 5.6 completed, so `gpt-oss-120b` and the subscription `gpt-oss-120b-demo` exist. Recommended: without it, the steps that create a Deployment rarely succeed
 
 ## Lab Structure
 
 1. **Enable OGX** — Turn on the agent runtime and confirm Gen AI Studio
-2. **Connect the shared model** — Attach `qwen25-05b-llmd` to OGX and confirm it answers in the Playground
+2. **Connect the shared models** — Deploy an OGX server that reaches `qwen25-05b-llmd` and `gpt-oss-120b` through the Gen AI Studio backend, and confirm both answer in the Playground
 3. **Complete an agent turn** — Add the OpenShift MCP server, list pods, create a Deployment, and change its CPU and memory in Gen AI Studio
 4. **Install MLflow and the registries** — Deploy the shared MLflow server, save the agent instructions, register a skill, and save an agent that uses the model, that prompt, and that skill
 5. **Gitea to OpenShift** — Deploy Gitea and its MCP server, then create a Deployment from a file stored in Gitea

@@ -122,10 +122,11 @@ This module builds on a cluster with OpenShift AI already configured. Before pro
 
 ## Lab Structure
 
-This module consists of five hands-on sections that will guide you through deploying and managing Models-as-a-Service:
+This module consists of six hands-on sections that will guide you through deploying and managing Models-as-a-Service:
 
 1. **Configure Models-as-a-Service** - Platform setup, gateway configuration, TLS setup, and component enablement
 2. **Deploy Models with MaaS** - Creating model references, configuring inference services, and verifying deployments
 3. **Managing Subscriptions** - Understanding and configuring subscription-based access control
 4. **Authorization & API Keys** - Managing authorization policies and API key lifecycle
 5. **Observability & Monitoring** - Enabling observability, monitoring usage, and troubleshooting issues
+6. **Add an External Model** - Publishing a model hosted outside the cluster (`gpt-oss-120b`) through the same gateway, next to `qwen25-05b-llmd`

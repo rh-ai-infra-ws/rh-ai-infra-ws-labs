@@ -1,6 +1,6 @@
 # 📚 MLflow, prompts, and skills
 
-MLflow is the store for the prompt registry and the skills registry. This lab turns on the MLflow Operator, deploys the one shared MLflow server, saves the OpenShift MCP instructions from the previous lab, registers one skill, and saves an agent that calls `qwen25-05b-llmd` with that prompt and that skill.
+MLflow is the store for the prompt registry and the skills registry. This lab turns on the MLflow Operator, deploys the one shared MLflow server, saves the OpenShift MCP instructions from the previous lab, registers one skill, and saves an agent that calls `gpt-oss-120b` with that prompt and that skill. When lab 5.6 isn't complete, use `qwen25-05b-llmd` wherever this lab names `gpt-oss-120b`.
 
 Use the OpenShift AI dashboard from the previous lab, signed in as the same user, with the project **project01-model-deploy** selected. The MLflow custom resource is cluster-scoped and its name is `mlflow`. The operator runs the server in `redhat-ods-applications`.
 
@@ -145,9 +145,7 @@ oc get rolebindings -n project01-model-deploy | grep mlflow-view
 
 ?> ✅ A RoleBinding whose name contains `mlflow-view` is listed. The operator creates it from the groups on the `Auth` resource. An empty result after a minute means the MLflow server is not `Available` yet, or the label is on a different namespace than `globalMLflowNamespaces`.
 
-3. In the dashboard, open **Settings** → **General settings**. The **Global project** section shows **project01-model-deploy**.
-
-4. Open **Gen AI studio** → **Playground** → **Settings** → **Prompt**, and choose **Load prompt**.
+5. Open **Gen AI studio** → **Playground** → **Settings** → **Prompt**, and choose **Load prompt**.
 
 ?> ✅ The prompt library includes `openshift-mcp-agent`. When the dialog has a **Global prompts** tab, that tab lists the same prompt. The dashboard picks up `globalMLflowNamespaces` within a minute. Reload the page when the tab is still empty.
 
@@ -223,7 +221,7 @@ oc get odhdashboardconfig odh-dashboard-config -n redhat-ods-applications \
 
 3. Select the project **project01-model-deploy**. Go to **Gen AI studio** → **Playground**. Open **Settings**.
 
-4. On the **Model** tab, select `qwen25-05b-llmd`.
+4. On the **Model** tab, select `gpt-oss-120b` and the subscription `gpt-oss-120b-demo`. The agent creates and changes Deployments, which the previous lab ran on this model.
 
 5. On the **Prompt** tab, load `openshift-mcp-agent` from the prompt registry.
 
@@ -243,7 +241,7 @@ You also follow the skill @workshop/skill-creator from the skills registry. When
 
 9. In the settings panel, click **Save as new agent**. When the playground header menu has **Save agent**, that entry opens the same dialog.
 
-10. Set the agent name to `OpenShift assistant`. Set the description to `qwen25-05b-llmd, prompt openshift-mcp-agent, skill @workshop/skill-creator`. Click **Save**.
+10. Set the agent name to `OpenShift assistant`. Set the description to `gpt-oss-120b, prompt openshift-mcp-agent, skill @workshop/skill-creator`. Click **Save**.
 
 ?> ✅ The playground header shows **OpenShift assistant**.
 
@@ -258,11 +256,11 @@ oc get configmap -n project01-model-deploy -l opendatahub.io/agent-profile=true 
   -o jsonpath='{range .items[*]}{.data.profile\.yaml}{"\n"}{end}'
 ```
 
-?> ✅ The YAML contains `displayName: OpenShift assistant`, model `id: qwen25-05b-llmd`, and a prompt block whose `name` is `openshift-mcp-agent` and whose `source` is `mlflow`. With the MCP server still selected, the same YAML lists `OpenShift-MCP-Server`. The skill name lives in that prompt version, which you confirmed in step 8.
+?> ✅ The YAML contains `displayName: OpenShift assistant`, a model block that names `gpt-oss-120b`, and a prompt block whose `name` is `openshift-mcp-agent` and whose `source` is `mlflow`. With the MCP server still selected, the same YAML lists `OpenShift-MCP-Server`. The skill name lives in that prompt version, which you confirmed in step 8.
 
 13. Return to the Playground settings panel and click **Load agent**. Load **OpenShift assistant**.
 
-?> ✅ The header shows **OpenShift assistant**. The **Model** tab is `qwen25-05b-llmd`, and the **Prompt** tab is `openshift-mcp-agent` with the `@workshop/skill-creator` paragraph. Send: `Which skill do you follow when I ask you to create a skill?` The reply names `skill-creator`. On CPU the answer often takes about a minute. This 0.5B model sometimes answers without using the prompt text. Send the question again when the reply names a different skill.
+?> ✅ The header shows **OpenShift assistant**. The **Model** tab is `gpt-oss-120b`, and the **Prompt** tab is `openshift-mcp-agent` with the `@workshop/skill-creator` paragraph. When the Playground asks for a subscription, choose `gpt-oss-120b-demo`. Send: `Which skill do you follow when I ask you to create a skill?` The reply names `skill-creator`. With `qwen25-05b-llmd` the answer often takes about a minute on CPU, and the model sometimes answers without using the prompt text. Send the question again when the reply names a different skill.
 
 ## When a registry page stays empty
 

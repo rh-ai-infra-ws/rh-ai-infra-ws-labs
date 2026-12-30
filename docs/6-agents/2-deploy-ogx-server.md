@@ -1,6 +1,6 @@
-# 🚀 Deploy an OGX server for qwen25-05b-llmd
+# 🚀 Deploy an OGX server for the Module 5 models
 
-This lab turns on tool calling for the Module 5 model, creates a database for OGX, and deploys an `OGXServer` that registers `qwen25-05b-llmd`. The last step opens the Playground in the OpenShift AI dashboard and checks that the model answers.
+This lab turns on tool calling for `qwen25-05b-llmd`, creates a database for OGX, and deploys an `OGXServer`. The server sends model calls through the Gen AI Studio backend, so it can use `qwen25-05b-llmd` and, if you completed lab 5.6, `gpt-oss-120b`. The last step opens the Playground in the OpenShift AI dashboard and checks that each model answers.
 
 ## Enable tool calling on qwen25-05b-llmd
 
@@ -109,15 +109,18 @@ oc get secret ogx-postgres -n project01-model-deploy -o json | jq -r '.data | ke
 
 ## Deploy the OGXServer
 
-The `rh` image registers every name it discovers from vLLM under the provider `vllm-inference`. vLLM on this `LLMInferenceService` advertises two names: `qwen25-05b-llmd` and `publishers/project01-model-deploy/models/qwen25-05b-llmd`. The Playground then calls OGX with `genai-bff-proxy/` added in front of those ids, and OGX returns 404 because it never registered that string.
+The Playground always sends a model to OGX as `genai-bff-proxy/<model-id>`. The default `rh` image config has no provider with that id, so this lab overrides the config.
 
-The Playground also creates a vector store with the embedding model `sentence-transformers/ibm-granite/granite-embedding-125m-english`. The image does not register that model, so the create returns 400.
+In the override, `genai-bff-proxy` is a `remote::passthrough` provider. It sends every model call to the Gen AI Studio backend proxy at `https://<dashboard-host>/gen-ai/api/v1/genai-proxy/ns/project01-model-deploy`. For each call, the backend looks up the model's endpoint and credentials:
 
-This lab overrides the image config. The chat provider id is `genai-bff-proxy`, and `allowed_models` keeps only `qwen25-05b-llmd`, so the id the Playground sends is `genai-bff-proxy/qwen25-05b-llmd`. The same file registers the granite embedding model and a local FAISS store for the vector-store call. `VLLM_URL` points at the workload Service from the previous lab. `VLLM_TLS_VERIFY` is `false` because that Service presents a cluster-internal certificate.
+- `qwen25-05b-llmd` is an AI asset in the project. The backend calls it through the MaaS gateway listener `https-internal` with the user's token.
+- `gpt-oss-120b` is a Models-as-a-Service model from lab 5.6. The backend calls it through the MaaS gateway listener `https`, with a token for the subscription selected in the Playground.
 
-The OpenShift router is outside this project. The server's network policy allows pods in `project01-model-deploy` and `redhat-ods-applications`. The manifest adds the ingress router so the Route in the next lab can reach port 8321.
+OGX stores no model URL and no API key. The `forward_headers` pass the selected subscription and model source type from the Playground request to the backend. `GENAI_PROXY_URL` in the server manifest holds the proxy URL for this project.
 
-?> When the protocol column in the previous lab printed `http`, change the `VLLM_URL` scheme in the server manifest below from `https` to `http` before you apply it.
+The Playground also creates a vector store with the embedding model `sentence-transformers/ibm-granite/granite-embedding-125m-english`. The image doesn't register that model, so the create returns 400. The override registers the granite embedding model and a local FAISS store for the vector-store call.
+
+The operator writes a network policy for the server from `spec.network.policy.ingress`, and only from that list. The manifest allows four sources on port 8321: the OpenShift router, for the Route in the next lab; `redhat-ods-applications`, where the Gen AI Studio backend calls the server; `project01-model-deploy`; and user workload monitoring.
 
 1. Create the override. The ConfigMap label `ogx.io/watch=true` makes the operator reload the server when the file changes.
 
@@ -136,15 +139,16 @@ apis:
 providers:
   inference:
     - provider_id: genai-bff-proxy
-      provider_type: remote::vllm
+      provider_type: remote::passthrough
       config:
-        base_url: ${env.VLLM_URL}
-        max_tokens: ${env.VLLM_MAX_TOKENS:=2048}
-        api_token: ${env.VLLM_API_TOKEN:=fake}
-        tls_verify: ${env.VLLM_TLS_VERIFY:=false}
-        refresh_models: false
-        allowed_models:
-          - qwen25-05b-llmd
+        base_url: ${env.GENAI_PROXY_URL}
+        api_key: ""
+        forward_headers:
+          maas_subscription: X-MaaS-Subscription
+          inference_model_source_type: X-Inference-Model-Source-Type
+          traceparent: traceparent
+          tracestate: tracestate
+          baggage: baggage
     - provider_id: sentence-transformers
       provider_type: inline::sentence-transformers
       config: {}
@@ -233,10 +237,24 @@ EOF
 oc label configmap qwen-agents-config -n project01-model-deploy ogx.io/watch=true --overwrite
 ```
 
-2. Create the server. `overrideConfig` mounts the ConfigMap. The ingress rule is the router; the operator keeps the rules for this project, for `redhat-ods-applications`, and for monitoring.
+2. Store the Gen AI Studio backend proxy URL for this project. The host is the OpenShift AI dashboard host:
 
 ```bash
-cat << 'EOF' | oc apply -f-
+DASHBOARD_HOST=$(oc get gatewayconfig default-gateway -o jsonpath='{.status.domain}')
+GENAI_PROXY_URL="https://${DASHBOARD_HOST}/gen-ai/api/v1/genai-proxy/ns/project01-model-deploy"
+echo "${GENAI_PROXY_URL}"
+```
+
+Expected output:
+
+```text
+https://rh-ai.apps.<cluster-domain>/gen-ai/api/v1/genai-proxy/ns/project01-model-deploy
+```
+
+3. Create the server. `overrideConfig` mounts the ConfigMap. The first ingress rule is the router. The second rule is the dashboard, this project, and monitoring. Without the second rule, the Playground reports **You need at least one model**.
+
+```bash
+cat << EOF | oc apply -f-
 apiVersion: ogx.io/v1beta1
 kind: OGXServer
 metadata:
@@ -261,6 +279,19 @@ spec:
           ports:
             - protocol: TCP
               port: 8321
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: redhat-ods-applications
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: project01-model-deploy
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: openshift-user-workload-monitoring
+          ports:
+            - protocol: TCP
+              port: 8321
   workload:
     replicas: 1
     resources:
@@ -274,12 +305,8 @@ spec:
       size: 10Gi
     overrides:
       env:
-        - name: VLLM_URL
-          value: https://qwen25-05b-llmd-kserve-workload-svc.project01-model-deploy.svc.cluster.local:8000/v1
-        - name: VLLM_TLS_VERIFY
-          value: "false"
-        - name: VLLM_MAX_TOKENS
-          value: "2048"
+        - name: GENAI_PROXY_URL
+          value: ${GENAI_PROXY_URL}
         - name: POSTGRES_HOST
           value: postgres.maas-postgres.svc.cluster.local
         - name: POSTGRES_PORT
@@ -296,7 +323,7 @@ spec:
 EOF
 ```
 
-3. Wait for the pod. The first start pulls the OGX image and initializes the database.
+4. Wait for the pod. The first start pulls the OGX image and initializes the database.
 
 ```bash
 oc get pods -n project01-model-deploy -l app=ogx
@@ -310,15 +337,15 @@ NAME                          READY   STATUS    RESTARTS   AGE
 qwen-agents-7c9d8b6f5-xxxxx   1/1     Running   0          3m
 ```
 
-4. Confirm the server finished startup:
+5. Confirm the server finished startup:
 
 ```bash
 oc logs -n project01-model-deploy -l app=ogx --tail=30 | grep -E 'Uvicorn running|Application startup complete|error|Error'
 ```
 
-?> ✅ The log contains `Application startup complete` and `Uvicorn running` on port `8321`. A password-authentication error means the Secret and the database role disagree. A connection error to the vLLM host means `VLLM_URL` does not match the workload Service.
+?> ✅ The log contains `Application startup complete` and `Uvicorn running` on port `8321`. A password-authentication error means the Secret and the database role disagree. A `GENAI_PROXY_URL` error means the variable was empty when you applied the server. Repeat steps 2 and 3.
 
-5. Read the in-cluster URL the operator published:
+6. Read the in-cluster URL the operator published:
 
 ```bash
 oc get ogxserver qwen-agents -n project01-model-deploy -o jsonpath='{.status.serviceURL}{"\n"}'
@@ -332,16 +359,16 @@ http://qwen-agents-service.project01-model-deploy.svc.cluster.local:8321
 
 ?> ✅ The host is `qwen-agents-service` and the port is `8321`.
 
-6. List the model ids from inside the pod. The Route is created in the next lab.
+7. List the model ids from inside the pod. The Route is created in the next lab.
 
 ```bash
 oc exec -n project01-model-deploy deploy/qwen-agents -- \
   python -c 'import json,urllib.request; data=json.load(urllib.request.urlopen("http://127.0.0.1:8321/v1/models", timeout=30)); print("\n".join(m["id"] for m in data["data"]))'
 ```
 
-?> ✅ The list includes `genai-bff-proxy/qwen25-05b-llmd` and `sentence-transformers/ibm-granite/granite-embedding-125m-english`. A missing chat id means `VLLM_URL` does not include port `8000` and the `/v1` suffix, or `allowed_models` does not name `qwen25-05b-llmd`. An id that starts with `vllm-inference/` means the pod is still running the image default config. Confirm `overrideConfig` on the `OGXServer` and that the ConfigMap has the label `ogx.io/watch=true`.
+?> ✅ The list includes `genai-bff-proxy/qwen25-05b-llmd` and `sentence-transformers/ibm-granite/granite-embedding-125m-english`. `gpt-oss-120b` can be missing from this list. The Playground still offers it, and OGX passes it to the backend. A missing chat id means the backend proxy is unreachable. Check `GENAI_PROXY_URL` and the second ingress rule. An id that starts with `vllm-inference/` means the pod is still running the image default config. Confirm `overrideConfig` on the `OGXServer` and that the ConfigMap has the label `ogx.io/watch=true`.
 
-## Test the model in the Playground
+## Test the models in the Playground
 
 The Playground is the chat page in the OpenShift AI dashboard. `qwen25-05b-llmd` appears there after the inference service is marked as an AI asset. The previous lab already confirmed that **Gen AI studio** is in the left navigation.
 
@@ -362,19 +389,18 @@ oc get llminferenceservice qwen25-05b-llmd -n project01-model-deploy -o json \
 2. Print the dashboard address:
 
 ```bash
-CLUSTER_DOMAIN=$(oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}')
-echo "https://data-science-gateway.${CLUSTER_DOMAIN}"
+echo "https://$(oc get gatewayconfig default-gateway -o jsonpath='{.status.domain}')"
 ```
 
 3. Open that address in a browser. Log in with the same OpenShift user, and select the project **project01-model-deploy**.
 
 4. Go to **Gen AI studio** → **AI asset endpoints** and open the **Models** tab.
 
-?> ✅ `qwen25-05b-llmd` is listed. An empty Models tab means the label from step 1 is missing, or the inference service is not `Ready`.
+?> ✅ `qwen25-05b-llmd` is listed. An empty Models tab means the label from step 1 is missing, or the inference service is not `Ready`. When lab 5.6 is complete, `gpt-oss-120b` is listed with the Models-as-a-Service models.
 
 5. Go to **Gen AI studio** → **Playground**.
 
-6. Click **Create Playground**. Select `qwen25-05b-llmd`. When the dialog includes a type, choose **Inference**. Click **Create**.
+6. Click **Create Playground**. Select `qwen25-05b-llmd`. When lab 5.6 is complete, also select `gpt-oss-120b`. When the dialog includes a type, choose **Inference**. Click **Create**.
 
 7. Wait until the chat box is shown. The first playground pulls its image and can take a few minutes.
 
@@ -384,6 +410,10 @@ echo "https://data-science-gateway.${CLUSTER_DOMAIN}"
 What is OpenShift? Answer in one sentence.
 ```
 
-?> ✅ The reply is a sentence about OpenShift. The request model is `genai-bff-proxy/qwen25-05b-llmd`. On CPU the answer often takes about a minute. The wording changes between sends. A 404 for `genai-bff-proxy/vllm-inference/publishers/project01-model-deploy/models/qwen25-05b-llmd` means that gateway name is still in the model list from the previous section. A 400 for `sentence-transformers/ibm-granite/granite-embedding-125m-english` means that embedding id is missing from the same list.
+?> ✅ The reply is a sentence about OpenShift. The request model is `genai-bff-proxy/qwen25-05b-llmd`. On CPU the answer often takes about a minute. The wording changes between sends. A 400 for `sentence-transformers/ibm-granite/granite-embedding-125m-english` means the embedding model is missing from `registered_resources` in the override.
+
+9. When lab 5.6 is complete, switch the model selector to `gpt-oss-120b`. When the Playground asks for a subscription, choose `gpt-oss-120b-demo`. Send the same message.
+
+?> ✅ The reply is a sentence about OpenShift, usually within a few seconds. A reply of `upstream unreachable` that mentions `x509` means the `https` listener of `maas-default-gateway` still serves the service CA certificate. Return to lab 5.1, step 3.
 
 The next lab registers a tool and opens this same playground.

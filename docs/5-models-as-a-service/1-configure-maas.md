@@ -527,10 +527,35 @@ data:
 EOF
 ```
 
-3. Create the `Gateway` in `openshift-ingress`. The listener hostname is `maas.<cluster-domain>`:
+3. Find the certificate that the OpenShift router uses for `*.apps.<cluster-domain>`. The external listener serves this certificate, so clients that check certificates accept `maas.<cluster-domain>`. The Gen AI Studio Playground is one of those clients.
+
+```bash
+INGRESS_CERT=$(oc get ingresscontroller default -n openshift-ingress-operator -o jsonpath='{.spec.defaultCertificate.name}')
+echo "${INGRESS_CERT:-<none>}"
+oc get secret "${INGRESS_CERT}" -n openshift-ingress -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -subject -issuer
+```
+
+Expected output on the workshop cluster. The issuer and the output format can differ:
+
+```text
+cert-manager-ingress-cert
+subject=CN=*.apps.<cluster-domain>
+issuer=C=US, O=Google Trust Services, CN=WR1
+```
+
+!> If the first line prints `<none>`, the router uses its self-signed default certificate. Set `INGRESS_CERT=maas-default-gateway-service-tls` before the next step. MaaS still works with `curl -k`, but the Playground can't call MaaS models such as `gpt-oss-120b` in [lab 5.6](/5-models-as-a-service/6-external-models-maas.md).
+
+4. Create the `Gateway` in `openshift-ingress`. It has two HTTPS listeners on port 443:
+
+- `https` matches `maas.<cluster-domain>`. Clients reach it through the router and the `Route`, and it serves the router certificate from step 3.
+- `https-internal` matches the gateway Service name inside the cluster. The Gen AI Studio backend uses this name to call models deployed in a project. This listener serves the service CA certificate from step 2. Without it, the gateway resets these connections.
+
+HTTPRoutes and the MaaS policies attach to the whole gateway, so they apply to both listeners.
 
 ```bash
 CLUSTER_DOMAIN=$(oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}')
+INGRESS_CERT=${INGRESS_CERT:-$(oc get ingresscontroller default -n openshift-ingress-operator -o jsonpath='{.spec.defaultCertificate.name}')}
+INGRESS_CERT=${INGRESS_CERT:-maas-default-gateway-service-tls}
 cat << EOF | oc apply -f-
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
@@ -560,6 +585,19 @@ spec:
       certificateRefs:
       - group: ""
         kind: Secret
+        name: ${INGRESS_CERT}
+  - name: https-internal
+    hostname: maas-default-gateway-openshift-default.openshift-ingress.svc.cluster.local
+    port: 443
+    protocol: HTTPS
+    allowedRoutes:
+      namespaces:
+        from: All
+    tls:
+      mode: Terminate
+      certificateRefs:
+      - group: ""
+        kind: Secret
         name: maas-default-gateway-service-tls
 EOF
 ```
@@ -569,14 +607,22 @@ EOF
 - `opendatahub.io/managed: "false"` keeps the OpenShift AI model controller from replacing MaaS authorization policies.
 - `security.opendatahub.io/authorino-tls-bootstrap: "true"` turns on TLS between the gateway and Authorino.
 
-4. Wait until the gateway controller creates the Service and the serving certificate:
+5. Wait until the gateway controller creates the Service and the serving certificate. Then check that both listeners are programmed:
 
 ```bash
 oc wait --for=condition=Programmed gateway/maas-default-gateway -n openshift-ingress --timeout=180s
 oc get secret maas-default-gateway-service-tls -n openshift-ingress
+oc get gateway maas-default-gateway -n openshift-ingress -o jsonpath='{range .status.listeners[*]}{.name}{" Programmed="}{.conditions[?(@.type=="Programmed")].status}{"\n"}{end}'
 ```
 
-5. Create the `Route` only after that Service exists. Use `passthrough` so the client's TLS server name reaches the gateway. The gateway listener matches `maas.<cluster-domain>`. A `reencrypt` route opens a new TLS session from the router, the gateway finds no filter chain for that handshake, and clients receive `Application is not available`.
+Expected output of the last command:
+
+```text
+https Programmed=True
+https-internal Programmed=True
+```
+
+6. Create the `Route` only after that Service exists. Use `passthrough` so the client's TLS server name reaches the gateway. The gateway listener matches `maas.<cluster-domain>`. A `reencrypt` route opens a new TLS session from the router, the gateway finds no filter chain for that handshake, and clients receive `Application is not available`.
 
 ```bash
 CLUSTER_DOMAIN=$(oc get ingresses.config.openshift.io cluster -o jsonpath='{.spec.domain}')
@@ -601,7 +647,7 @@ spec:
 EOF
 ```
 
-6. Verify the gateway, its Service, and the Route:
+7. Verify the gateway, its Service, and the Route:
 
 ```bash
 oc get gateway maas-default-gateway -n openshift-ingress
@@ -861,7 +907,7 @@ The lab creates the objects in the first table. Operators and controllers then c
 | Namespace | `kuadrant-system` | — | Connectivity Link instance namespace |
 | Kuadrant | `kuadrant` | `kuadrant-system` | Enables Authorino, Limitador, and observability |
 | ConfigMap | `maas-default-gateway-config` | `openshift-ingress` | Forces the gateway Service to `ClusterIP` and requests its serving certificate |
-| Gateway | `maas-default-gateway` | `openshift-ingress` | MaaS HTTPS listener |
+| Gateway | `maas-default-gateway` | `openshift-ingress` | MaaS HTTPS listeners: `https` for `maas.<cluster-domain>` with the router certificate, `https-internal` for the in-cluster Service name with the service CA certificate |
 | Route | `maas-default-gateway` | `openshift-ingress` | Publishes `maas.<cluster-domain>` with TLS passthrough |
 | DataScienceCluster | `default-dsc` | — | Sets `aigateway.modelsAsAService` to `Managed` |
 
@@ -877,7 +923,7 @@ Create `kuadrant-system` and the `Kuadrant` resource only when Connectivity Link
 | Deployments | `openshift-lws-operator`, `lws-controller-manager` | `openshift-lws-operator` | Leader Worker Set Operator |
 | Pods | `prometheus-user-workload`, `thanos-ruler` | `openshift-user-workload-monitoring` | Cluster monitoring |
 | Service | `maas-default-gateway-openshift-default` | `openshift-ingress` | Gateway controller, from the `Gateway` and ConfigMap |
-| Secret | `maas-default-gateway-service-tls` | `openshift-ingress` | service-ca, from the serving-cert annotation in the ConfigMap |
+| Secret | `maas-default-gateway-service-tls` | `openshift-ingress` | service-ca, from the serving-cert annotation in the ConfigMap; used by the `https-internal` listener |
 | Config | `default` | cluster-scoped | MaaS controller |
 | Namespace | `ai-tenants` | — | MaaS controller |
 | AITenant | `models-as-a-service` | `ai-tenants` | MaaS controller; references `maas-default-gateway` |
